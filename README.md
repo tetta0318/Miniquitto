@@ -11,6 +11,15 @@
 
 ## Directory Structure
 
+```
+miniquitto/
+├── broker/   # ブローカー
+├── client/   # クライアント
+├── mqtt/     # Broker/Client 共通の MQTT 処理
+├── util/     # MQTT に依存しない汎用処理
+├── test/     # テスト
+```
+
 
 ## Build
 
