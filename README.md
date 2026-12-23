@@ -3,6 +3,7 @@
 ## 概要
 軽量のMQTT Broker と Clientを実装しています。
 
+MQTT: 3.1.1
 
 
 ### 参考
