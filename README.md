@@ -1,14 +1,7 @@
 # Miniquitto
 
-## 概要
-軽量のMQTT Broker と Clientを実装しています。
+MQTT Version 3.1.1 に準拠した軽量な MQTT Broker と Client を実装しています。
 
-MQTT: 3.1.1
-
-
-### 参考
-- [Mosquitto](https://github.com/eclipse-mosquitto/mosquitto)
-- [MQTT仕様書](https://public.dhe.ibm.com/software/dw/jp/websphere/wmq/mqtt31_spec/mqtt-v3r1_ja.pdf)
 
 ## Directory Structure
 
@@ -23,6 +16,11 @@ miniquitto/
 
 
 ## Build
-
+TBD
 
 ## Usage
+TBD
+
+## References
+- [Eclipse Mosquitto](https://github.com/eclipse-mosquitto/mosquitto)
+- [MQTT v3.1.1](https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html)
