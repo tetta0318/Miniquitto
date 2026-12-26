@@ -12,6 +12,7 @@
 #define tracef(fmt, ...) logf('T', fmt, ##__VA_ARGS__)
 #define fatalf(fmt, ...) logf('F', fmt, ##__VA_ARGS__)
 
-int lprintf(FILE *fp, int level, const char *file, int line, const char *func, const char *fmt, ...);
+int lprintf(FILE *fp, int level, const char *file, int line, const char *func, const char *fmt, ...)
+    __attribute__((format(printf, 6, 7)));
 
 #endif
