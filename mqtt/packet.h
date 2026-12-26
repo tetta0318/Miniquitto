@@ -20,7 +20,7 @@ typedef struct {
     uint8_t requested_qos;
 } mqtt_subscription_request;
 
-typedef enum {
+typedef enum : uint8_t {
     MQTT_CONNECT = 1,
     MQTT_CONNACK = 2,
     MQTT_PUBLISH = 3,
