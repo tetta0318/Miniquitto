@@ -1,6 +1,9 @@
 #pragma once
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#define MQTT_MAX_REMAINING_LENGTH 0xFFFFFFF
 
 typedef struct {
     uint16_t length;
@@ -42,9 +45,14 @@ typedef struct {
 
 typedef struct {
     // Variable header
-    mqtt_string protocol_name[6];
+    mqtt_string protocol_name;
     uint8_t protocol_level;
-    uint8_t connect_flags;
+    bool clean_session;
+    bool will_flag;
+    uint8_t will_qos;
+    bool will_retain;
+    bool password_flag;
+    bool user_name_flag;
     uint16_t keep_alive;
 
     // Payload
@@ -57,11 +65,16 @@ typedef struct {
 
 typedef struct {
     // Variable header
-    uint8_t connect_acknowledge_flags;
+    bool session_present;
     uint8_t connect_return_code;
 } mqtt_connack_packet;  // MQTT CONNACK Packet : refer to 3.2
 
 typedef struct {
+    // Fixed header
+    bool dup;
+    uint8_t qos;
+    bool retain;
+
     // Variable header
     mqtt_string topic_name;
     uint16_t packet_identifier;
@@ -124,7 +137,7 @@ typedef struct {
 } mqtt_unsuback_packet;  // MQTT UNSUBACK Packet : refer to 3.11
 
 typedef struct {
-    mqtt_fixed_header fixed_header;
+    mqtt_control_packet_type type;
     union {
         mqtt_connect_packet connect;
         mqtt_connack_packet connack;
