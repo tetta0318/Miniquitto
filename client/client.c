@@ -5,7 +5,6 @@
 
 #include <string.h>
 #include <stdlib.h>
-#include <unistd.h>
 
 #define HOST_IP "127.0.0.1"
 #define HOST_PORT 1883
@@ -41,11 +40,17 @@ static mqtt_connect_packet create_connect_packet() {
     packet.password.length = 0;
     packet.password.data = NULL;
 
-    return packet; }
+    return packet; 
+}
+
+static int mqtt_client_handle_packet(mqtt_control_packet* packet) {
+    return 0;
+}
 
 // mqtt/に移す予定
 static int send_packet(int sockfd, mqtt_control_packet* packet) {
     mqtt_encode_result result = mqtt_encode_packet(packet);
+
 
     switch (result.status) {
         case MQTT_ENCODE_SUCCESS: {
@@ -63,22 +68,43 @@ static int send_packet(int sockfd, mqtt_control_packet* packet) {
 // 返り値はenumにする
 static mqtt_recv_packet_status recv_packet(int sockfd, mqtt_control_packet* packet) {
     uint8_t buf[5];
-    mqtt_decode_result* result = (mqtt_decode_result *)malloc(sizeof(mqtt_decode_result));
+    mqtt_decode_result* dresult = (mqtt_decode_result *)malloc(sizeof(mqtt_decode_result));
+    if (!dresult) {
+        errorf("malloc failed\n");
+        return MALLOC_FAILUR;
+    }
     
-    net_recv_all(sockfd, buf, 2);
-    
+    net_result nresult = net_recv(sockfd, buf, RECV_BUFFER_SIZE);
+
+    while (1) {
+        nresult = net_recv(sockfd, buf, RECV_BUFFER_SIZE);
+
+        switch (nresult.status) {
+            case NET_SUCCESS: {
+                dresult = mqtt_decode_packet()
+                break;
+            }
+            case NET_INTERRUPTED: {
+                continue;
+                break;
+            }
+            default: {
+                break;
+            }
+        }
+    }
 
 }
 
-mqtt_client_t* mqtt_client_init() {
-    mqtt_client_t* client = (mqtt_client_t *)malloc(sizeof(mqtt_client_t));
-    client->sockfd = 0;
+mqtt_client* mqtt_client_init() {
+    mqtt_client* client = (mqtt_client *)malloc(sizeof(mqtt_client));
+    client->connection.sockfd = 0;
     return client;
 }
 
-int mqtt_client_connect(mqtt_client_t* client) {
-   client->sockfd = net_connect(HOST_IP, HOST_PORT);
-    if(client->sockfd < 0) {
+int mqtt_client_connect(mqtt_client* client) {
+   client->connection.sockfd = net_connect(HOST_IP, HOST_PORT);
+    if(client->connection.sockfd < 0) {
         errorf("net_connect failed");
         return -1;
     }
@@ -91,7 +117,7 @@ int mqtt_client_connect(mqtt_client_t* client) {
     packet->type = MQTT_CONNECT;
     packet->u.connect = create_connect_packet();
 
-    if(!send_packet(client->sockfd, packet)) {
+    if(!send_packet(client->connection.sockfd, packet)) {
         errorf("send_packet failed");
         return -1;
     }
@@ -101,8 +127,8 @@ int mqtt_client_connect(mqtt_client_t* client) {
     return 0;
 }
 
-int mqtt_client_destroy(mqtt_client_t* client) {
-    close(client->sockfd);
+int mqtt_client_destroy(mqtt_client* client) {
+    close(client->connection.sockfd);
     free(client);
     return 0;
 }
