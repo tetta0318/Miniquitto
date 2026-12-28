@@ -2,18 +2,32 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// recv_allの正常な終了(接続は切られてる)
-#define NET_CLOSED 1
+typedef enum {
+    NET_IO_BLOCKING = 0,
+    NET_IO_NONBLOCKING
+} net_io_mode;
 
-// for bloker
-int net_listen(uint16_t port);
-int net_accept(int listen_fd);
+typedef enum {
+    NET_SUCCESS,
+    NET_WOULD_BLOCK,
+    NET_INTERRUPTED,
+    NET_CLOSED,
+    NET_ERROR
+} net_status;
 
-// for client
-int net_connect(const char *host, uint16_t port);
+typedef struct {
+    net_status status;
+    size_t bytes;
+} net_result;
 
-// util
-int net_send_all(int sockfd, const uint8_t *data, size_t len);
-int net_recv_all(int sockfd, uint8_t *buf, size_t len);
-int net_close(int sockfd);
+int net_listen(uint16_t port, net_io_mode mode);
+int net_accept(int fd, net_io_mode mode);
 
+int net_connect(const char* ip, uint16_t port);
+
+net_result net_send(int fd, const uint8_t* buffer, size_t size);
+net_result net_recv(int fd, uint8_t* buffer, size_t size);
+
+int net_send_all(int fd, const uint8_t* data, size_t size);
+
+int net_close(int fd);
