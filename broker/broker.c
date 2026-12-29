@@ -1,24 +1,11 @@
 #include "broker.h"
 #include <errno.h>
-#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/poll.h>
-#include <sys/socket.h>
 #include "../util/logger.h"
 #include "../util/net.h"
 #include "broker_internal.h"
-
-static int mqtt_broker_listen_nonblocking(uint16_t port) {  // TODO: move to util/net
-    int fd = net_listen(port);
-    if (fd < 0) return -1;
-    int flags = fcntl(fd, F_GETFL);
-    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
-        net_close(fd);
-        return -1;
-    }
-    return fd;
-}
 
 static void mqtt_broker_close_connection(mqtt_broker* broker, size_t index) {
     mqtt_connection* connection = &broker->connections[index];
@@ -30,14 +17,8 @@ static void mqtt_broker_close_connection(mqtt_broker* broker, size_t index) {
 }
 
 static void mqtt_broker_accept_connection(mqtt_broker* broker) {
-    int fd = net_accept(broker->fds[0].fd);
+    int fd = net_accept(broker->fds[0].fd, NET_IO_NONBLOCKING);
     if (fd < 0) return;
-
-    int flags = fcntl(fd, F_GETFL);
-    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
-        net_close(fd);
-        return;
-    }
 
     for (size_t i = 1; i <= MQTT_BROKER_MAX_CLIENTS; i++) {
         if (broker->fds[i].fd != -1) continue;
@@ -119,8 +100,8 @@ static bool mqtt_broker_process_buffer(mqtt_broker* broker, size_t index) {
     if (result.status == MQTT_DECODE_UNACCEPTABLE_PROTOCOL_LEVEL && !connection->connected) return mqtt_broker_send_connack(broker, index, 1);
     if (result.status != MQTT_DECODE_SUCCESS) return false;
 
-    connection->recv_size -= result.bytes_consumed;
-    memmove(connection->recv_buffer, connection->recv_buffer + result.bytes_consumed, connection->recv_size);
+    connection->recv_size -= result.packet_size;
+    memmove(connection->recv_buffer, connection->recv_buffer + result.packet_size, connection->recv_size);
 
     bool keep = mqtt_broker_handle_packet(broker, index, &result.packet);
     mqtt_free_packet(&result.packet);
@@ -129,21 +110,21 @@ static bool mqtt_broker_process_buffer(mqtt_broker* broker, size_t index) {
 
 static bool mqtt_broker_receive(mqtt_broker* broker, size_t index) {
     mqtt_connection* connection = &broker->connections[index];
-    ssize_t n = recv(broker->fds[index + 1].fd, connection->recv_buffer + connection->recv_size, sizeof(connection->recv_buffer) - connection->recv_size, 0);
-    if (n < 0) return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK;
-    if (n == 0) return false;
 
-    connection->recv_size += n;
+    net_result result = net_recv(broker->fds[index + 1].fd, connection->recv_buffer + connection->recv_size, sizeof(connection->recv_buffer) - connection->recv_size);
+    if (result.status != NET_SUCCESS) return result.status == NET_INTERRUPTED || result.status == NET_WOULD_BLOCK;
+
+    connection->recv_size += result.bytes;
     return mqtt_broker_process_buffer(broker, index);
 }
 
 static bool mqtt_broker_send(mqtt_broker* broker, size_t index) {
     mqtt_connection* connection = &broker->connections[index];
-    ssize_t n = send(broker->fds[index + 1].fd, connection->send_buffer + connection->send_offset, connection->send_size - connection->send_offset, 0);
-    if (n < 0) return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK;
-    if (n == 0) return false;
 
-    connection->send_offset += n;
+    net_result result = net_send(broker->fds[index + 1].fd, connection->send_buffer + connection->send_offset, connection->send_size - connection->send_offset);
+    if (result.status != NET_SUCCESS) return result.status == NET_INTERRUPTED || result.status == NET_WOULD_BLOCK;
+
+    connection->send_offset += result.bytes;
     if (connection->send_offset < connection->send_size) return true;
 
     free(connection->send_buffer);
@@ -163,7 +144,7 @@ int mqtt_broker_run(uint16_t port) {
         broker.fds[i].fd = -1;
     }
 
-    int listen_fd = mqtt_broker_listen_nonblocking(port);
+    int listen_fd = net_listen(port, NET_IO_NONBLOCKING);
     if (listen_fd < 0) return -1;
     broker.fds[0] = (struct pollfd){.fd = listen_fd, .events = POLLIN};
 
