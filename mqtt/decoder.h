@@ -12,7 +12,7 @@ typedef enum {
 typedef struct {
     mqtt_decode_status status;
     mqtt_control_packet packet;
-    size_t bytes_consumed;
+    size_t packet_size;
 } mqtt_decode_result;
 
 typedef struct {
