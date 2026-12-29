@@ -105,7 +105,7 @@ static mqtt_fixed_header mqtt_decode_fixed_header(mqtt_decoder* decoder) {
     if (decoder->status != MQTT_DECODE_SUCCESS) return (mqtt_fixed_header){0};
     if (decoder->cursor + remaining_length > decoder->size) {
         decoder->status = MQTT_DECODE_INCOMPLETE;
-        return (mqtt_fixed_header){0};
+        return (mqtt_fixed_header){.remaining_length = remaining_length};
     }
 
     decoder->size = decoder->cursor + remaining_length;  // to prevent reading over remaining length
@@ -477,6 +477,7 @@ mqtt_decode_result mqtt_decode_packet(const uint8_t* buffer, size_t size) {
     };
 
     mqtt_fixed_header fixed_header = mqtt_decode_fixed_header(&decoder);
+    if (decoder.status == MQTT_DECODE_INCOMPLETE && fixed_header.remaining_length != 0) return (mqtt_decode_result){.status = MQTT_DECODE_INCOMPLETE, .packet_size = decoder.cursor + fixed_header.remaining_length};
     if (decoder.status != MQTT_DECODE_SUCCESS) return (mqtt_decode_result){.status = decoder.status};
 
     mqtt_control_packet packet = (mqtt_control_packet){.type = fixed_header.type};
@@ -549,7 +550,7 @@ mqtt_decode_result mqtt_decode_packet(const uint8_t* buffer, size_t size) {
     return (mqtt_decode_result){
         .status = decoder.status,
         .packet = packet,
-        .bytes_consumed = decoder.cursor
+        .packet_size = decoder.cursor
     };
 }
 
