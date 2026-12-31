@@ -23,6 +23,7 @@
 /miniquitto
 /broker/broker
 /client/client
+/test/client_connect_test
 /util/send_message
 
 # CMake
