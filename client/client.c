@@ -9,7 +9,7 @@
 #define HOST_PORT 1883
 
 #define MQTT_PROTOCOL_LEVEL 4
-#define MQTT_CLEANSESSION_FLAG true
+#define MQTT_CLEANSESSION_FLAG false
 #define MQTT_WILL_FLAG false
 #define MQTT_PASSWORD_FLAG false
 #define MQTT_USER_NAME_FLAG false
@@ -47,13 +47,14 @@ static int mqtt_client_handle_packet(mqtt_control_packet* packet) {
 }
 
 // mqtt/に移す予定
-static int send_packet(int sockfd, mqtt_control_packet* packet) {
-    mqtt_encode_result result = mqtt_encode_packet(packet);
-
+// この後正しく成功可否を返すように修正
+static int send_packet(int sockfd, mqtt_control_packet packet) {
+    mqtt_encode_result result = mqtt_encode_packet(&packet);
 
     switch (result.status) {
         case MQTT_ENCODE_SUCCESS: {
             net_send_all(sockfd, result.buffer, result.size);
+            free(result.buffer);
             break;
         }
         default: {
@@ -128,40 +129,79 @@ static mqtt_recv_packet_status recv_packet(int sockfd, mqtt_client *client, mqtt
 
 mqtt_client* mqtt_client_init() {
     mqtt_client* client = (mqtt_client *)malloc(sizeof(mqtt_client));
+    if (!client) {
+        errorf("malloc failure");
+        return NULL;
+    }
     client->connection.sockfd = -1;
     client->connection.recv_buffer_size = 0;
-
     return client;
 }
 
-int mqtt_client_connect(mqtt_client* client) {
+mqtt_client_connect_result mqtt_client_connect(mqtt_client* client) {
+    mqtt_client_connect_result result;
+    result.session_present = false;
+
    client->connection.sockfd = net_connect(HOST_IP, HOST_PORT);
     if(client->connection.sockfd < 0) {
         errorf("net_connect failed");
-        return -1;
+        result.status = CONNECT_FAILURE;
+        return result;
     }
 
-    mqtt_control_packet *packet = (mqtt_control_packet *)malloc(sizeof(mqtt_control_packet));
-    mqtt_control_packet *rpacket = (mqtt_control_packet *)malloc(sizeof(mqtt_control_packet));
-    if(!packet) {
-        errorf("malloc failed");
-        return -1;
-    }
-    if(!rpacket) {
-        errorf("malloc failed");
-        return -1;
-    }
-    packet->type = MQTT_CONNECT;
-    packet->u.connect = create_connect_packet();
+    mqtt_control_packet packet, rpacket;
+    packet.type = MQTT_CONNECT;
+    packet.u.connect = create_connect_packet();
 
     if(send_packet(client->connection.sockfd, packet)) {
         errorf("send_packet failed");
-        return -1;
+        result.status = CONNECT_FAILURE;
+        return result;
     }
-    mqtt_recv_packet_status rstatus = recv_packet(client->connection.sockfd, client, rpacket);
+    mqtt_recv_packet_status rstatus = recv_packet(client->connection.sockfd, client, &rpacket);
     
-
-    return 0;
+    switch (rstatus) {
+        case RECV_PACKET_SUCCESS: {
+            if (rpacket.type != MQTT_CONNACK) {
+                mqtt_free_packet(&rpacket);
+                result.status = CONNECT_FAILURE;
+                return result;
+            }
+            switch(rpacket.u.connack.connect_return_code) {
+                case 0: {
+                    result.status = CONNECT_SUCCESS;
+                    result.session_present = rpacket.u.connack.session_present;
+                    return result;
+                }
+                case 1:
+                case 2:
+                case 3:
+                case 4:
+                case 5: {
+                    infof("connect refused (%d)", rpacket.u.connack.connect_return_code);
+                    result.status = rpacket.u.connack.connect_return_code;
+                    return result;
+                }
+                default: {
+                    infof("unknown connect return code %d", rpacket.u.connack.connect_return_code);
+                    result.status = CONNECT_FAILURE;
+                    return result;
+                }
+            }
+        }
+        case RECV_PACKET_WOULD_BLOCK: {
+            // 今後connackを切り出してノンブロッキング対応にする
+            infof("would block");
+            result.status = CONNECT_WOULD_BLOCK;
+            return result;
+        }
+        case RECV_PACKET_NET_CLOSED: 
+        case RECV_PACKET_FAILURE: {
+            infof("connect failure");
+            result.status = CONNECT_FAILURE;
+            return result;
+        }
+    }
 }
 
 int mqtt_client_destroy(mqtt_client* client) {
