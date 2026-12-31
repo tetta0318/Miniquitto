@@ -34,18 +34,20 @@ typedef struct {
 } mqtt_client;
 
 typedef enum {
-    CONNECT_SUCCESS = 0,
-    CONNECT_REFUSED_PROTOCOL_VERSION,
-    CONNECT_REFUSED_IDENTIFIER,
-    CONNECT_REFUSED_SERVER_UNAVAILABLE,
-    CONNECT_REFUSED_AUTHENTICATE,
-    CONNECT_REFUSED_NOT_AUTHORIZED,
-    CONNECT_WOULD_BLOCK,
-    CONNECT_FAILURE
-} mqtt_client_connect_status;
+    MQTT_CLIENT_SUCCESS = 0,
+    // for CONNACK
+    CONNACK_REFUSED_PROTOCOL_VERSION,
+    CONNACK_REFUSED_IDENTIFIER,
+    CONNACK_REFUSED_SERVER_UNAVAILABLE,
+    CONNACK_REFUSED_AUTHENTICATE,
+    CONNACK_REFUSED_NOT_AUTHORIZED,
+    // shared
+    MQTT_CLIENT_WOULD_BLOCK,
+    MQTT_CLIENT_FAILURE
+} mqtt_client_status;
 
 typedef struct {
-    mqtt_client_connect_status status;
+    mqtt_client_status status;
     bool session_present;
 } mqtt_client_connect_result;
 
@@ -59,5 +61,12 @@ typedef enum {
 
 mqtt_client* mqtt_client_init();
 mqtt_client_connect_result mqtt_client_connect(mqtt_client* client, mqtt_client_connect_options);
-void mqtt_client_loop();
+mqtt_client_status mqtt_client_disconnect(mqtt_client *client);
 int mqtt_client_destroy(mqtt_client* client);
+
+// 実装するもの
+int mqtt_client_publish();
+int mqtt_client_subscribe();
+int mqtt_client_unsubscribe();
+void mqtt_client_loop();
+// あとcallback

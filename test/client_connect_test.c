@@ -17,6 +17,7 @@ int main() {
     mqtt_client_connect_result result;
     result = mqtt_client_connect(client, options);
     
+    mqtt_client_disconnect(client);
     mqtt_client_destroy(client);
     
     return 0;

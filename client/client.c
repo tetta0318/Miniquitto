@@ -171,20 +171,20 @@ mqtt_client_connect_result mqtt_client_connect(mqtt_client* client, mqtt_client_
    client->connection.sockfd = net_connect(options.host, options.port);
     if(client->connection.sockfd < 0) {
         errorf("net_connect failed");
-        result.status = CONNECT_FAILURE;
+        result.status = MQTT_CLIENT_FAILURE;
         return result;
     }
 
     mqtt_control_packet packet, rpacket;
     packet.type = MQTT_CONNECT;
     if (create_connect_packet(options, &packet)) {
-        result.status = CONNECT_FAILURE;
+        result.status = MQTT_CLIENT_FAILURE;
         return result;
     }
 
     if(send_packet(client->connection.sockfd, packet)) {
         errorf("send_packet failed");
-        result.status = CONNECT_FAILURE;
+        result.status = MQTT_CLIENT_FAILURE;
         return result;
     }
     mqtt_recv_packet_status rstatus = recv_packet(client->connection.sockfd, client, &rpacket);
@@ -193,13 +193,13 @@ mqtt_client_connect_result mqtt_client_connect(mqtt_client* client, mqtt_client_
         case RECV_PACKET_SUCCESS: {
             if (rpacket.type != MQTT_CONNACK) {
                 mqtt_free_packet(&rpacket);
-                result.status = CONNECT_FAILURE;
+                result.status = MQTT_CLIENT_FAILURE;
                 return result;
             }
             switch(rpacket.u.connack.connect_return_code) {
                 case 0: {
                     infof("success");
-                    result.status = CONNECT_SUCCESS;
+                    result.status = MQTT_CLIENT_SUCCESS;
                     result.session_present = rpacket.u.connack.session_present;
                     return result;
                 }
@@ -214,7 +214,7 @@ mqtt_client_connect_result mqtt_client_connect(mqtt_client* client, mqtt_client_
                 }
                 default: {
                     infof("unknown connect return code %d", rpacket.u.connack.connect_return_code);
-                    result.status = CONNECT_FAILURE;
+                    result.status = MQTT_CLIENT_FAILURE;
                     return result;
                 }
             }
@@ -222,25 +222,44 @@ mqtt_client_connect_result mqtt_client_connect(mqtt_client* client, mqtt_client_
         case RECV_PACKET_WOULD_BLOCK: {
             // 今後connackを切り出してノンブロッキング対応にする
             infof("would block");
-            result.status = CONNECT_WOULD_BLOCK;
+            result.status = MQTT_CLIENT_WOULD_BLOCK;
             return result;
         }
         case RECV_PACKET_NET_CLOSED: {
             infof("connection closed");
-            result.status = CONNECT_FAILURE;
+            result.status = MQTT_CLIENT_FAILURE;
             return result;
         }
         case RECV_PACKET_FAILURE: {
             infof("connect failure");
-            result.status = CONNECT_FAILURE;
+            result.status = MQTT_CLIENT_FAILURE;
             return result;
         }
     }
 }
 
-int mqtt_client_destroy(mqtt_client* client) {
+mqtt_client_status mqtt_client_disconnect(mqtt_client* client) {
+    mqtt_client_status status = MQTT_CLIENT_SUCCESS;
+    mqtt_control_packet packet = {
+        .type = MQTT_DISCONNECT
+    };
+    
+    if (send_packet(client->connection.sockfd, packet)) {
+        errorf("send_packet failed");
+        status = MQTT_CLIENT_FAILURE;
+    }
+    
     close(client->connection.sockfd);
+    client->connection.sockfd = -1;
+    client->connection.recv_buffer_size = 0;
+    infof("connection closed");
+    return status;
+}
+
+int mqtt_client_destroy(mqtt_client* client) {
+    if (client->connection.sockfd >= 0)
+        mqtt_client_disconnect(client) ;
     free(client);
-    infof("connection crrectly closed");
+    infof("client destroy");
     return 0;
 }
