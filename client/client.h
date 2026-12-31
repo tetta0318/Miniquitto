@@ -8,6 +8,19 @@
 #define RECV_BUFFER_SIZE 4096
 
 typedef struct {
+    const char *host;
+    uint16_t port;
+    uint16_t keep_alive;
+
+    // int protocol_level;
+    const char *identifier;
+    const char *user_name;
+    const char *password;
+    
+    bool clean_session;
+} mqtt_client_connect_options;
+
+typedef struct {
     int sockfd;
     uint8_t recv_buffer[RECV_BUFFER_SIZE];
     size_t recv_buffer_size;
@@ -45,6 +58,6 @@ typedef enum {
 } mqtt_recv_packet_status;
 
 mqtt_client* mqtt_client_init();
-mqtt_client_connect_result mqtt_client_connect(mqtt_client* client);
+mqtt_client_connect_result mqtt_client_connect(mqtt_client* client, mqtt_client_connect_options);
 void mqtt_client_loop();
 int mqtt_client_destroy(mqtt_client* client);

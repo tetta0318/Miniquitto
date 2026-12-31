@@ -5,17 +5,11 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define HOST_IP "127.0.0.1"
-#define HOST_PORT 1883
-
 #define MQTT_PROTOCOL_LEVEL 4
-#define MQTT_CLEANSESSION_FLAG false
-#define MQTT_WILL_FLAG false
-#define MQTT_PASSWORD_FLAG false
-#define MQTT_USER_NAME_FLAG false
-#define MQTT_KEEP_ALIVE 60
 
-static mqtt_connect_packet create_connect_packet() {
+#define MQTT_WILL_FLAG true
+
+static int create_connect_packet(mqtt_client_connect_options options, mqtt_control_packet *rpacket) {
     mqtt_connect_packet packet;
 
     memset(&packet, 0, sizeof(packet));
@@ -23,23 +17,36 @@ static mqtt_connect_packet create_connect_packet() {
     packet.protocol_name.length = 4;
     packet.protocol_name.data = "MQTT";
     packet.protocol_level = MQTT_PROTOCOL_LEVEL;
-    packet.clean_session = MQTT_CLEANSESSION_FLAG;
+    packet.clean_session = options.clean_session;
     packet.will_flag = MQTT_WILL_FLAG;
-    packet.password_flag = MQTT_PASSWORD_FLAG;
-    packet.user_name_flag = MQTT_USER_NAME_FLAG;
-    packet.keep_alive = MQTT_KEEP_ALIVE;
 
-    packet.client_identifier.length = 5;
-    packet.client_identifier.data = "12345";
-    packet.will_topic.length = 0;
-    packet.will_message.length = 0;
-    packet.will_message.data = NULL;
-    packet.user_name.length = 0;
-    packet.user_name.data = NULL;
-    packet.password.length = 0;
-    packet.password.data = NULL;
+    if (!options.user_name) {
+        packet.user_name_flag = false;
+    } else {
+        packet.user_name_flag = true;
+        packet.user_name.length = strlen(options.user_name);
+        packet.user_name.data = (char *)options.user_name;
+    }
+    
+    if (!options.password) {
+        packet.password_flag = false;
+    } else {
+        packet.password_flag = true;
+        packet.password.length = strlen(options.password);
+        packet.password.data = (uint8_t *)options.password;
+    }
 
-    return packet; 
+    packet.keep_alive = options.keep_alive;
+
+    if (!options.identifier) {
+        errorf("please set identifier");
+        return -1;
+    }
+    packet.client_identifier.length = strlen(options.identifier);
+    packet.client_identifier.data = (char *)options.identifier;
+
+    rpacket->u.connect = packet;
+    return 0; 
 }
 
 static int mqtt_client_handle_packet(mqtt_control_packet* packet) {
@@ -47,21 +54,37 @@ static int mqtt_client_handle_packet(mqtt_control_packet* packet) {
 }
 
 // mqtt/に移す予定
-// この後正しく成功可否を返すように修正
 static int send_packet(int sockfd, mqtt_control_packet packet) {
-    mqtt_encode_result result = mqtt_encode_packet(&packet);
+    mqtt_encode_result eresult = mqtt_encode_packet(&packet);
+    int nresult;
 
-    switch (result.status) {
+    switch (eresult.status) {
         case MQTT_ENCODE_SUCCESS: {
-            net_send_all(sockfd, result.buffer, result.size);
-            free(result.buffer);
-            break;
+            nresult = net_send_all(sockfd, eresult.buffer, eresult.size);
+            free(eresult.buffer);
+            if (nresult != 0) {
+                errorf("net_send_all failed");
+                return -1;
+            }
+            return 0;
         }
-        default: {
-            break;
+        case MQTT_ENCODE_INVALID_PACKET: {
+            errorf("send_packet failed (invalid packet)");
+            return -1;
+        }
+        case MQTT_ENCODE_PACKET_TOO_LARGE: {
+            errorf("send_packet failed (packet too large)");
+            return -1;
+        }
+        case MQTT_ENCODE_OUT_OF_MEMORY: {
+            errorf("send_packet failed (out of memory)");
+            return -1;
+        }
+        case MQTT_ENCODE_INTERNAL_ERROR: {
+            errorf("send_packet failed (internal error)");
+            return -1;
         }
     }
-    return 0;
 }
 
 /* packetをbufferから復元する処理を切り分けるかも？ */
@@ -138,11 +161,11 @@ mqtt_client* mqtt_client_init() {
     return client;
 }
 
-mqtt_client_connect_result mqtt_client_connect(mqtt_client* client) {
+mqtt_client_connect_result mqtt_client_connect(mqtt_client* client, mqtt_client_connect_options options) {
     mqtt_client_connect_result result;
     result.session_present = false;
 
-   client->connection.sockfd = net_connect(HOST_IP, HOST_PORT);
+   client->connection.sockfd = net_connect(options.host, options.port);
     if(client->connection.sockfd < 0) {
         errorf("net_connect failed");
         result.status = CONNECT_FAILURE;
@@ -151,7 +174,10 @@ mqtt_client_connect_result mqtt_client_connect(mqtt_client* client) {
 
     mqtt_control_packet packet, rpacket;
     packet.type = MQTT_CONNECT;
-    packet.u.connect = create_connect_packet();
+    if (create_connect_packet(options, &packet)) {
+        result.status = CONNECT_FAILURE;
+        return result;
+    }
 
     if(send_packet(client->connection.sockfd, packet)) {
         errorf("send_packet failed");
